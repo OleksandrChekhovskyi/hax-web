@@ -5,11 +5,13 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 from support import ROOT
+
 from hax_web import VERSION, cli, exa
 
 
@@ -28,7 +30,7 @@ class CliTests(unittest.TestCase):
             link = pathlib.Path(directory) / "hax-web"
             link.symlink_to(ROOT / "hax-web")
             result = subprocess.run(
-                [str(link), "--version"],
+                [sys.executable, str(link), "--version"],
                 check=False,
                 text=True,
                 capture_output=True,
@@ -40,7 +42,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pathlib.Path(directory, "json.py").write_text("raise SystemExit('shadowed')\n")
             result = subprocess.run(
-                [str(ROOT / "hax-web"), "--version"],
+                [sys.executable, str(ROOT / "hax-web"), "--version"],
                 check=False,
                 text=True,
                 capture_output=True,

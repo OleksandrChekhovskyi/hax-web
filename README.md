@@ -62,8 +62,13 @@ the skill.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s tests -v
+make tests    # python3 -m unittest discover -s tests
+make lint     # ruff format --check, ruff check, ty check
+make format   # ruff check --fix-only, ruff format
 ```
+
+The tests need only Python. Lint needs [ruff](https://docs.astral.sh/ruff/) and
+[ty](https://docs.astral.sh/ty/) on `PATH` and fails without them.
 
 ## License
 

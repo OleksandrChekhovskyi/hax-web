@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import os
 import unittest
-from typing import Any
 from unittest import mock
 
 import support  # noqa: F401
-from hax_web import WebError, exa
+
+from hax_web import JsonObject, WebError, exa
 
 
 class RequestTests(unittest.TestCase):
@@ -85,9 +85,7 @@ class SearchTests(unittest.TestCase):
         result = exa.normalize_search(
             {"results": [{"highlights": ["```c\nint x;", "", "```\nafter"]}]}, "query"
         )
-        self.assertEqual(
-            result["results"][0]["excerpt"], "```c\nint x;\n```\n\n```\nafter\n```"
-        )
+        self.assertEqual(result["results"][0]["excerpt"], "```c\nint x;\n```\n\n```\nafter\n```")
 
     def test_search_preserves_provider_highlights(self) -> None:
         highlight = "x" * 1500
@@ -109,25 +107,27 @@ class SearchTests(unittest.TestCase):
 class FetchTests(unittest.TestCase):
     def test_fetch_marks_content_at_limit_as_truncated(self) -> None:
         for text, truncated in (("```\n" + "x" * 96, True), ("x" * 99, False)):
-            response: Any = {"results": [{"title": "Page", "url": "https://a.test", "text": text}]}
+            response: JsonObject = {
+                "results": [{"title": "Page", "url": "https://a.test", "text": text}]
+            }
             with self.subTest(truncated=truncated):
                 page = exa.normalize_fetch(response, "https://a.test", 100)
                 self.assertEqual(page["truncated"], truncated)
 
     def test_fetch_leaves_complete_content_unchanged(self) -> None:
         result = {"title": "Page", "url": "https://a.test", "text": "```\ncode"}
-        response: Any = {"results": [result]}
+        response: JsonObject = {"results": [result]}
         page = exa.normalize_fetch(response, "https://a.test", 100)
         self.assertEqual(page["content"], "```\ncode")
 
     def test_fetch_closes_raw_block_cut_by_the_limit(self) -> None:
         result = {"title": "Page", "url": "https://a.test", "text": "```\ncode"}
-        response: Any = {"results": [result]}
+        response: JsonObject = {"results": [result]}
         page = exa.normalize_fetch(response, "https://a.test", 8)
         self.assertEqual(page["content"], "```\ncode\n```")
 
     def test_fetch_surfaces_per_url_failure(self) -> None:
-        response = {
+        response: JsonObject = {
             "results": [],
             "statuses": [
                 {

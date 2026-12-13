@@ -7,7 +7,7 @@ import pathlib
 import re
 import time
 import uuid
-from typing import Final, NamedTuple, Optional
+from typing import Final, NamedTuple
 
 from . import VERSION, FetchData, JsonObject, SearchData, SearchResult, WebError
 from .markdown import close_raw_block
@@ -66,7 +66,7 @@ def codex_home() -> pathlib.Path:
     return pathlib.Path(value) if value else pathlib.Path.home() / ".codex"
 
 
-def read_json(path: pathlib.Path) -> Optional[JsonObject]:
+def read_json(path: pathlib.Path) -> JsonObject | None:
     try:
         with open(path, encoding="utf-8") as file:
             data = json.load(file)
@@ -77,7 +77,7 @@ def read_json(path: pathlib.Path) -> Optional[JsonObject]:
     return data if isinstance(data, dict) else None
 
 
-def credentials_from(entry: object, renew_hint: str) -> Optional[Credentials]:
+def credentials_from(entry: object, renew_hint: str) -> Credentials | None:
     if not isinstance(entry, dict):
         return None
     access_token = entry.get("access_token")
@@ -119,7 +119,7 @@ def load_credentials() -> Credentials:
     return credentials
 
 
-def unavailable() -> Optional[str]:
+def unavailable() -> str | None:
     try:
         load_credentials()
     except WebError as error:
@@ -230,7 +230,7 @@ def search(query: str, limit: int) -> SearchData:
     return normalize_search(response, query, limit)
 
 
-def code_block_end(lines: list[str], start: int, indent: str) -> Optional[int]:
+def code_block_end(lines: list[str], start: int, indent: str) -> int | None:
     for index in range(start + 1, len(lines)):
         line = lines[index]
         if line.rstrip() == indent + "`":

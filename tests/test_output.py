@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import support  # noqa: F401
+
 from hax_web import FetchData, SearchData, output
 
 

@@ -6,9 +6,9 @@ import math
 import time
 import urllib.error
 import urllib.request
-from typing import Final, cast
+from typing import Final
 
-from . import VERSION, JsonObject, WebError
+from . import VERSION, JsonObject, JsonValue, WebError
 from .text import sanitize_text
 
 MAX_RESPONSE_BYTES: Final = 2 * 1024 * 1024
@@ -70,12 +70,12 @@ def post_json(url: str, payload: JsonObject, headers: dict[str, str], provider: 
                 if len(raw) > MAX_RESPONSE_BYTES:
                     raise WebError(f"{provider} response exceeded 2 MiB")
                 try:
-                    data = json.loads(raw)
+                    data: JsonValue = json.loads(raw)
                 except (json.JSONDecodeError, UnicodeDecodeError) as error:
                     raise WebError(f"{provider} returned invalid JSON") from error
                 if not isinstance(data, dict):
                     raise WebError(f"{provider} returned an unexpected response")
-                return cast(JsonObject, data)
+                return data
         except urllib.error.HTTPError as error:
             if error.code in RETRY_STATUSES and attempt < 2:
                 time.sleep(retry_delay(error, attempt))

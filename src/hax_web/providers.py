@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Final, Optional
+from typing import Final
 
 from . import Provider, WebError, codex, deepseek, exa
 
@@ -11,7 +11,7 @@ PROVIDER_ENV: Final = "HAX_WEB_PROVIDER"
 PROVIDERS: Final[dict[str, Provider]] = {"exa": exa, "deepseek": deepseek, "codex": codex}
 
 
-def requested_provider(flag: Optional[str]) -> Optional[str]:
+def requested_provider(flag: str | None) -> str | None:
     """The provider named by --provider or else the environment, or None to auto-detect."""
     name = flag or os.environ.get(PROVIDER_ENV)
     if name and name not in PROVIDERS:
@@ -20,15 +20,15 @@ def requested_provider(flag: Optional[str]) -> Optional[str]:
     return name or None
 
 
-def unavailable_reasons() -> dict[str, Optional[str]]:
+def unavailable_reasons() -> dict[str, str | None]:
     return {name: provider.unavailable() for name, provider in PROVIDERS.items()}
 
 
-def first_available(reasons: dict[str, Optional[str]]) -> Optional[str]:
+def first_available(reasons: dict[str, str | None]) -> str | None:
     return next((name for name, reason in reasons.items() if reason is None), None)
 
 
-def select_provider(flag: Optional[str]) -> Provider:
+def select_provider(flag: str | None) -> Provider:
     """Resolve the provider to use. An explicitly named one is returned even when unavailable, so
     its own error explains what is missing."""
     name = requested_provider(flag)

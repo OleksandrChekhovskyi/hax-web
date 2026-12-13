@@ -8,9 +8,5 @@ def sanitize_text(value: object) -> str:
         char
         for char in value
         if char in "\n\t"
-        or (
-            ord(char) >= 32
-            and not 127 <= ord(char) <= 159
-            and not 0xD800 <= ord(char) <= 0xDFFF
-        )
+        or (ord(char) >= 32 and not 127 <= ord(char) <= 159 and not 0xD800 <= ord(char) <= 0xDFFF)
     )

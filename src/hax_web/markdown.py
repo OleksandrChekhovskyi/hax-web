@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final, NamedTuple, Optional
+from typing import Final, NamedTuple
 
 
 class RawBlock(NamedTuple):
@@ -18,7 +18,7 @@ class Container:
     """The document or a list item, whose lines continue at `indent` columns or deeper."""
 
     indent: int
-    block: Optional[RawBlock] = None
+    block: RawBlock | None = None
 
 
 FENCE_START: Final = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
@@ -52,7 +52,7 @@ HTML_BLOCKS: Final = (
 )
 
 
-def open_raw_block(line: str) -> Optional[RawBlock]:
+def open_raw_block(line: str) -> RawBlock | None:
     # A closer at the opener's indentation also closes the block when it is really inside a list
     # item that lazy continuation kept open.
     indent = line[: len(line) - len(line.lstrip(" "))]
@@ -83,7 +83,7 @@ def list_item_indent(line: str) -> int:
     return marker.end() + (spaces if 1 <= spaces <= 4 and text.strip() else 1)
 
 
-def scan_raw_blocks(lines: Sequence[str]) -> tuple[list[bool], Optional[str]]:
+def scan_raw_blocks(lines: Sequence[str]) -> tuple[list[bool], str | None]:
     """Flag lines inside raw blocks and return the line that closes a block left open, if any.
 
     A list item, with any raw block in it, ends at a nonblank line indented less than its content,

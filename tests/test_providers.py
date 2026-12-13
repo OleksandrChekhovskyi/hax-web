@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import os
 import unittest
-from typing import Optional
 from unittest import mock
 
 import support  # noqa: F401
+
 from hax_web import WebError, codex, deepseek, exa
 from hax_web.providers import PROVIDERS, describe_providers, select_provider
 
 
 class SelectionTests(unittest.TestCase):
-    def use(self, environ: dict[str, str], **reasons: Optional[str]) -> None:
+    def use(self, environ: dict[str, str], **reasons: str | None) -> None:
         """Set the environment and make each provider available unless `reasons` names why not."""
         environ_patch = mock.patch.dict(os.environ, environ, clear=True)
         environ_patch.start()

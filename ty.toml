@@ -1,0 +1,16 @@
+[environment]
+# The same floor as ruff's target-version.
+python-version = "3.9"
+# Tests import their shared support module by bare name.
+extra-paths = ["tests"]
+
+[rules]
+# Bare generics such as `dict` or `Popen` hide their element types from every use.
+missing-type-argument = "error"
+
+[terminal]
+error-on-warning = true
+
+[src]
+# The launcher has no .py extension.
+include = ["src", "tests", "hax-web"]

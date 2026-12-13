@@ -4,7 +4,6 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
-from typing import Optional
 
 from . import VERSION, WebError
 from .output import format_fetch, format_search, write_markdown
@@ -52,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "providers":
         sys.stdout.write(describe_providers())
@@ -81,6 +80,6 @@ def run() -> None:
         main()
     except WebError as error:
         print(f"hax-web: {error}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None
     except BrokenPipeError:
-        raise SystemExit(0)
+        raise SystemExit(0) from None

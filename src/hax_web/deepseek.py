@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Final, Optional
+from typing import Final
 
 from . import FetchData, JsonObject, SearchData, SearchResult, WebError
 from .markdown import close_raw_block
@@ -26,7 +26,7 @@ KEPT_ESCAPES: Final = "\\`*_[]<>&~"
 ESCAPED_BULLET: Final = re.compile(r"^( *)\\\*(?= )", re.M)
 
 
-def unavailable() -> Optional[str]:
+def unavailable() -> str | None:
     return None if os.environ.get("DEEPSEEK_API_KEY") else "DEEPSEEK_API_KEY is not set"
 
 

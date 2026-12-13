@@ -7,11 +7,11 @@ import pathlib
 import tempfile
 import time
 import unittest
-from typing import Any
 from unittest import mock
 
 import support  # noqa: F401
-from hax_web import WebError, codex
+
+from hax_web import JsonObject, WebError, codex
 
 PAGE_URL = "https://a.test/page"
 
@@ -25,11 +25,14 @@ def citation(ref_id: str) -> str:
     return f"\ue200cite\ue202{ref_id}\ue201 [wordlim: 200]"
 
 
-def window(first: int, lines: list[str], total: int, url: str = PAGE_URL) -> Any:
+def window(
+    first: int, lines: list[str], total: int, url: str = PAGE_URL, extra_output: str = ""
+) -> JsonObject:
     body = "\n".join(f"L{first + index}: {text}" for index, text in enumerate(lines))
+    header = f"Page ({url})\n{citation('turn0view0')} Total lines: {total}\n"
     return {
         "encrypted_output": "gAAAAA",
-        "output": f"Page ({url})\n{citation('turn0view0')} Total lines: {total}\n{body}\n",
+        "output": f"{header}{body}\n{extra_output}",
         "results": [{"type": "text_result", "title": "Page", "url": url}],
     }
 
@@ -158,16 +161,24 @@ class RequestTests(unittest.TestCase):
             "Two (https://a.test/2)\n"
             f"{citation('turn0search1')} Crawled: today;    Indented\n{rule}\ntext\n"
         )
-        response: Any = {
+        response: JsonObject = {
             "output": output,
             "results": [
-                {"type": "text_result", "ref_id": "turn0search0", "url": "https://a.test/1"},
+                {
+                    "type": "text_result",
+                    "ref_id": "turn0search0",
+                    "url": "https://a.test/1",
+                    "snippet": "Long",
+                },
                 {"type": "text_result", "ref_id": "turn0search1", "url": "https://a.test/2"},
-                {"type": "text_result", "ref_id": "turn0search2", "url": "https://a.test/3"},
+                {
+                    "type": "text_result",
+                    "ref_id": "turn0search2",
+                    "url": "https://a.test/3",
+                    "snippet": "Snippet only",
+                },
             ],
         }
-        response["results"][0]["snippet"] = "Long"
-        response["results"][2]["snippet"] = "Snippet only"
         results = codex.normalize_search(response, "query", 5)["results"]
         self.assertEqual(
             [(result["published_at"], result["excerpt"]) for result in results],
@@ -209,8 +220,8 @@ class RequestTests(unittest.TestCase):
         self.assertEqual((page["content"], page["truncated"]), ("0\n1\n2\n3\n4", True))
 
     def test_fetch_strips_link_markers_and_pdf_page_numbers(self) -> None:
-        response = window(0, ["See 【3†the docs】 and 【7†a mirror†b.test】."], 1)
-        response["output"] += "L1@P2: page two\n"
+        line = "See 【3†the docs】 and 【7†a mirror†b.test】."
+        response = window(0, [line], 1, extra_output="L1@P2: page two\n")
         with mock.patch.object(codex, "post_json", return_value=response):
             page = codex.fetch(PAGE_URL, 10000, False)
         self.assertEqual(page["content"], "See the docs and a mirror.\npage two")
@@ -250,8 +261,11 @@ class RequestTests(unittest.TestCase):
                 codex.fetch(PAGE_URL, 10000, False)
 
     def test_fetch_reports_content_returned_only_encrypted(self) -> None:
-        response = window(0, ["text"], 1)
-        response["output"] = ""
+        response = {
+            "encrypted_output": "gAAAAA",
+            "output": "",
+            "results": [{"type": "text_result", "title": "Page", "url": PAGE_URL}],
+        }
         with mock.patch.object(codex, "post_json", return_value=response):
             with self.assertRaisesRegex(WebError, "no readable content"):
                 codex.fetch(PAGE_URL, 10000, False)

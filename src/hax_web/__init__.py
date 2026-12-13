@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Final, Optional, Protocol, TypedDict, Union
+from typing import Final, Protocol, TypedDict, Union
 
 JsonPrimitive = Union[None, bool, int, float, str]
 JsonValue = Union[JsonPrimitive, list["JsonValue"], dict[str, "JsonValue"]]
@@ -49,6 +49,6 @@ class Provider(Protocol):
 
     def fetch(self, url: str, max_chars: int, fresh: bool) -> FetchData: ...
 
-    def unavailable(self) -> Optional[str]:
+    def unavailable(self) -> str | None:
         """Why the provider cannot run, such as missing credentials, or None when it can."""
         ...

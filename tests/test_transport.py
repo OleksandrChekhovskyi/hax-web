@@ -5,17 +5,18 @@ import io
 import unittest
 import urllib.error
 from email.message import Message
-from typing import Final, Optional
+from typing import Final
 from unittest import mock
 
 import support  # noqa: F401
+
 from hax_web import WebError, transport
 
 URL: Final = "https://api.exa.ai/test"
 
 
 class ReadResponse:
-    def __init__(self, body: bytes = b"", error: Optional[BaseException] = None) -> None:
+    def __init__(self, body: bytes = b"", error: BaseException | None = None) -> None:
         self.body = body
         self.error = error
 
@@ -53,7 +54,7 @@ class HttpTests(unittest.TestCase):
 
     def test_http_error_body_failure_preserves_status(self) -> None:
         class BrokenHttpError(urllib.error.HTTPError):
-            def read(self, n: int = -1, /) -> bytes:
+            def read(self, n: int = -1) -> bytes:
                 raise ConnectionResetError("reset")
 
         error = BrokenHttpError(URL, 400, "bad request", Message(), io.BytesIO())

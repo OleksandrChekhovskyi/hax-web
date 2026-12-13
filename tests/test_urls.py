@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 import support  # noqa: F401
+
 from hax_web import WebError
 from hax_web.urls import validate_public_url
 

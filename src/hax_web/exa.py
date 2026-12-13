@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Final, Optional
+from typing import Final
 
 from . import FetchData, JsonObject, SearchData, SearchResult, WebError
 from .markdown import close_raw_block
@@ -11,7 +11,7 @@ from .transport import post_json
 API_BASE: Final = "https://api.exa.ai"
 
 
-def unavailable() -> Optional[str]:
+def unavailable() -> str | None:
     return None if os.environ.get("EXA_API_KEY") else "EXA_API_KEY is not set"
 
 
