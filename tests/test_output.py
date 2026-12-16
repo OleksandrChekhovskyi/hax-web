@@ -146,11 +146,53 @@ class FormatTests(unittest.TestCase):
         self.assertIn("Search results: real \\#\\# forged\n", rendered)
         self.assertIn("# 1. Title --- 1. forged\n", rendered)
         self.assertIn(
-            "Source: <https://example.com/a%20b%0ASource:%20%3Chttps://evil.test%3E>\n",
+            "\nSource: <https://example.com/a%20b%0ASource:%20%3Chttps://evil.test%3E>"
+            " · Published: 2026 \\#\\# forged · Author: Alice Source: forged\n",
             rendered,
         )
-        self.assertIn("Published: 2026 \\#\\# forged\n", rendered)
-        self.assertIn("Author: Alice Source: forged\n", rendered)
+
+    def test_search_separates_results_and_keeps_metadata_on_one_line(self) -> None:
+        data: SearchData = {
+            "query": "query",
+            "results": [
+                {
+                    "title": "First",
+                    "url": "https://a.test",
+                    "published_at": "2026-12-06T02:34:52.000Z",
+                    "author": "Ann",
+                    "excerpt": "One.",
+                },
+                {
+                    "title": "Second",
+                    "url": "",
+                    "published_at": "9 months ago",
+                    "author": "",
+                    "excerpt": "Two.",
+                },
+            ],
+        }
+        self.assertEqual(
+            output.format_search(data),
+            "Search results: query\n\n# 1. First\n"
+            "Source: <https://a.test> · Published: 2026-12-06 · Author: Ann\n\nOne.\n\n---\n\n"
+            "# 2. Second\nPublished: 9 months ago\n\nTwo.\n",
+        )
+
+    def test_fetch_drops_the_repeated_title_and_permalinks(self) -> None:
+        page: FetchData = {
+            "requested_url": "https://a.test",
+            "url": "https://a.test",
+            "title": "Page",
+            "published_at": "2026-11-26T16:00:00+00:00",
+            "author": "",
+            "content": "# Page\n\n## Usage¶\n\n```\nkeep ¶\n```",
+            "truncated": False,
+        }
+        self.assertEqual(
+            output.format_fetch(page),
+            "# Page\n\nSource: <https://a.test> · Published: 2026-11-26\n\n---\n\n"
+            "## Usage\n\n```\nkeep ¶\n```\n",
+        )
 
     def test_truncated_page_ends_with_a_note(self) -> None:
         page: FetchData = {

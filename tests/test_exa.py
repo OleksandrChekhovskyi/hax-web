@@ -6,7 +6,7 @@ from unittest import mock
 
 import support  # noqa: F401
 
-from hax_web import JsonObject, WebError, exa
+from hax_web import JsonObject, WebError, exa, markdown
 
 
 class RequestTests(unittest.TestCase):
@@ -86,6 +86,34 @@ class SearchTests(unittest.TestCase):
             {"results": [{"highlights": ["```c\nint x;", "", "```\nafter"]}]}, "query"
         )
         self.assertEqual(result["results"][0]["excerpt"], "```c\nint x;\n```\n\n```\nafter\n```")
+
+    def test_search_closes_each_elided_passage_separately(self) -> None:
+        highlight = "```rust\nlet x;\n\n...\n\n}\n```\n\n...\n\nProse after."
+        excerpt = exa.normalize_search({"results": [{"highlights": [highlight]}]}, "q")
+        lines = excerpt["results"][0]["excerpt"].splitlines()
+        self.assertEqual(lines[-1], "Prose after.")
+        self.assertFalse(markdown.scan_raw_blocks(lines)[0][-1])
+
+    def test_search_keeps_code_whole_across_an_elision_inside_it(self) -> None:
+        for highlight in (
+            "```\nfirst\n\n...\n\nlast\n```\n\nProse.",
+            "```\nfirst\n\n...\n\nlast\n```\n\nProse.\n\n```sh\nls\n```",
+        ):
+            with self.subTest(highlight=highlight):
+                excerpt = exa.normalize_search({"results": [{"highlights": [highlight]}]}, "q")
+                self.assertEqual(excerpt["results"][0]["excerpt"], highlight)
+
+    def test_search_does_not_continue_code_into_a_passage_that_cannot_close_it(self) -> None:
+        for following in (
+            "```python\ncut",
+            "```python\ncode\n```",
+            "~~~\nx\n~~~\n\n```sh\nls\n```",
+        ):
+            highlight = "```\nfirst\n\n...\n\n## Next\n\n" + following
+            with self.subTest(highlight=highlight):
+                excerpt = exa.normalize_search({"results": [{"highlights": [highlight]}]}, "q")
+                lines = excerpt["results"][0]["excerpt"].splitlines()
+                self.assertFalse(markdown.scan_raw_blocks(lines)[0][lines.index("## Next")])
 
     def test_search_preserves_provider_highlights(self) -> None:
         highlight = "x" * 1500

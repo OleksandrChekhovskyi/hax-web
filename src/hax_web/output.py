@@ -9,8 +9,10 @@ import urllib.parse
 from typing import Final, TextIO
 
 from . import FetchData, SearchData, WebError
-from .markdown import demote_excerpt_headings
+from .markdown import demote_excerpt_headings, drop_leading_title, strip_permalinks
 from .text import sanitize_text
+
+ISO_TIMESTAMP: Final = re.compile(r"(\d{4}-\d{2}-\d{2})T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?")
 
 # Legacy: hax before 0.8.0 cuts tool output lines at 500 bytes. Remove the line splitting once that
 # version is the oldest supported.
@@ -95,30 +97,45 @@ def write_markdown(value: str, no_render: bool) -> None:
         raise WebError(f"hax --md exited with status {result.returncode}")
 
 
+def display_date(value: str) -> str:
+    timestamp = ISO_TIMESTAMP.fullmatch(value.strip())
+    return timestamp[1] if timestamp else value
+
+
+def metadata_line(url: str, published_at: str, author: str) -> str:
+    """The source, date, and author as one line, which a Markdown renderer keeps together."""
+    fields = []
+    if url:
+        fields.append(f"Source: <{display_url(url)}>")
+    if published_at:
+        fields.append(f"Published: {markdown_label(display_date(published_at))}")
+    if author:
+        fields.append(f"Author: {markdown_label(author)}")
+    return " · ".join(fields)
+
+
 def format_search(data: SearchData) -> str:
     lines = [f"Search results: {markdown_label(data['query'])}"]
     if not data["results"]:
         lines.extend(["", "No results."])
     for index, result in enumerate(data["results"], 1):
+        if index > 1:
+            lines.extend(["", "---"])
         lines.extend(["", f"# {index}. {markdown_label(result['title'])}"])
-        if result["url"]:
-            lines.append(f"Source: <{display_url(result['url'])}>")
-        if result["published_at"]:
-            lines.append(f"Published: {markdown_label(result['published_at'])}")
-        if result["author"]:
-            lines.append(f"Author: {markdown_label(result['author'])}")
+        metadata = metadata_line(result["url"], result["published_at"], result["author"])
+        if metadata:
+            lines.append(metadata)
         if result["excerpt"]:
-            lines.extend(["", demote_excerpt_headings(result["excerpt"])])
+            excerpt = strip_permalinks(demote_excerpt_headings(result["excerpt"]))
+            lines.extend(["", excerpt])
     return "\n".join(lines) + "\n"
 
 
 def format_fetch(page: FetchData) -> str:
-    lines = [f"# {markdown_label(page['title'])}", "", f"Source: <{display_url(page['url'])}>"]
-    if page["published_at"]:
-        lines.append(f"Published: {markdown_label(page['published_at'])}")
-    if page["author"]:
-        lines.append(f"Author: {markdown_label(page['author'])}")
-    lines.extend(["", "---", "", page["content"]])
+    content = drop_leading_title(strip_permalinks(page["content"]), page["title"])
+    lines = [f"# {markdown_label(page['title'])}", ""]
+    lines.append(metadata_line(page["url"], page["published_at"], page["author"]))
+    lines.extend(["", "---", "", content])
     if page["truncated"]:
         lines.extend(["", "*Content truncated at the character limit.*"])
     return "\n".join(lines) + "\n"

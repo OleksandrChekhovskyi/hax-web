@@ -4,11 +4,13 @@ import os
 from typing import Final
 
 from . import FetchData, JsonObject, SearchData, SearchResult, WebError
-from .markdown import close_raw_block
+from .markdown import FENCE_START, close_raw_block, leaves_raw_block_open
 from .text import sanitize_text
 from .transport import post_json
 
 API_BASE: Final = "https://api.exa.ai"
+# A highlight joins the passages it quotes with this paragraph.
+ELISION: Final = "\n\n...\n\n"
 
 
 def unavailable() -> str | None:
@@ -20,6 +22,31 @@ def post(path: str, payload: JsonObject) -> JsonObject:
     if reason is not None:
         raise WebError(reason)
     return post_json(API_BASE + path, payload, {"x-api-key": os.environ["EXA_API_KEY"]}, "Exa")
+
+
+def continues_raw_block(passage: str, following: str) -> bool:
+    """Whether `passage` leaves a raw block open that the first fence of `following` closes."""
+    if not leaves_raw_block_open(passage):
+        return False
+    lines = following.splitlines()
+    fence = next((i for i, line in enumerate(lines) if FENCE_START.match(line)), None)
+    if fence is None:
+        return False
+    return not leaves_raw_block_open(passage + ELISION + "\n".join(lines[: fence + 1]))
+
+
+def close_elided_blocks(highlight: str) -> str:
+    """Close the raw blocks of each passage, which may begin or end inside a code block: a fence
+    left open would otherwise turn the passages after it into code. A passage left open continues
+    into the next one when that closes it, as where the elision falls inside a code block or the
+    code itself has a "..." line."""
+    passages: list[str] = []
+    for passage in highlight.split(ELISION):
+        if passages and continues_raw_block(passages[-1], passage):
+            passages[-1] += ELISION + passage
+        else:
+            passages.append(passage)
+    return ELISION.join(close_raw_block(passage) for passage in passages)
 
 
 def normalize_search(response: JsonObject, query: str) -> SearchData:
@@ -34,7 +61,7 @@ def normalize_search(response: JsonObject, query: str) -> SearchData:
         if not isinstance(highlights, list):
             highlights = []
         fragments = (sanitize_text(x).strip() for x in highlights if isinstance(x, str))
-        excerpt = "\n\n".join(close_raw_block(x) for x in fragments if x)
+        excerpt = "\n\n".join(close_elided_blocks(x) for x in fragments if x)
         results.append(
             {
                 "title": sanitize_text(item.get("title")) or "Untitled",

@@ -23,6 +23,7 @@ class Container:
 
 FENCE_START: Final = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 LIST_MARKER: Final = re.compile(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])(?= |$)")
+PERMALINK: Final = re.compile(r"[ \t]*¶(?=[ \t]*$)", re.M)
 
 
 HTML_BLOCK_TAGS: Final = (
@@ -118,6 +119,10 @@ def scan_raw_blocks(lines: Sequence[str]) -> tuple[list[bool], str | None]:
     return in_raw, block.closer if block is not None and block.closer else None
 
 
+def leaves_raw_block_open(value: str) -> bool:
+    return scan_raw_blocks(value.splitlines())[1] is not None
+
+
 def close_raw_block(value: str) -> str:
     closer = scan_raw_blocks(value.splitlines())[1]
     return value if closer is None else value + "\n" + closer
@@ -138,3 +143,21 @@ def demote_excerpt_headings(value: str) -> str:
         if end - start < 6:
             lines[index] = lines[index][:start] + "#" + lines[index][start:]
     return "".join(lines)
+
+
+def strip_permalinks(value: str) -> str:
+    """Drop the pilcrow that documentation sites add after headings and definitions as a link to
+    them, which pages turned into text keep as a stray character."""
+    lines = value.splitlines(keepends=True)
+    in_raw = scan_raw_blocks(lines)[0]
+    return "".join(line if raw else PERMALINK.sub("", line) for line, raw in zip(lines, in_raw))
+
+
+def drop_leading_title(value: str, title: str) -> str:
+    """Drop the content's first line when it only repeats the page's title: as a heading, or as a
+    paragraph of its own, which a following line would continue or underline."""
+    first, newline, rest = value.lstrip("\n").partition("\n")
+    heading = re.match(r" {0,3}#{1,6}(?=[ \t]|$)", first)
+    text = re.sub(r"[ \t]+#+[ \t]*$", "", first[heading.end() :]) if heading else first
+    standalone = heading is not None or not rest.split("\n", 1)[0].strip()
+    return rest.lstrip("\n") if newline and standalone and text.strip() == title.strip() else value

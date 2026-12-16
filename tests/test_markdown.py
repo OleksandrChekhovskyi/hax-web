@@ -80,5 +80,28 @@ class HeadingTests(unittest.TestCase):
         )
 
 
+class CleanupTests(unittest.TestCase):
+    def test_permalinks_are_dropped_outside_raw_blocks(self) -> None:
+        value = "## Usage¶\nrun(args) ¶\nbreak¶  \nA ¶ in text\n```\ncode ¶\n```"
+        self.assertEqual(
+            markdown.strip_permalinks(value),
+            "## Usage\nrun(args)\nbreak  \nA ¶ in text\n```\ncode ¶\n```",
+        )
+
+    def test_leading_title_is_dropped_only_when_repeated(self) -> None:
+        for value, expected in (
+            ("# Page\n\nText", "Text"),
+            ("Page\n\nText", "Text"),
+            ("\n## Page\nText", "Text"),
+            ("# Page #\nText", "Text"),
+            ("Pages\n\nText", "Pages\n\nText"),
+            ("Page\nis a word.", "Page\nis a word."),
+            ("Page\n====\nText", "Page\n====\nText"),
+            ("# Page", "# Page"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(markdown.drop_leading_title(value, "Page"), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
