@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import io
 import os
+import pathlib
+import tempfile
 import unittest
 from unittest import mock
 
@@ -15,12 +17,28 @@ class TtyBuffer(io.StringIO):
         return True
 
 
+def fake_hax(directory: str, has_md: bool) -> None:
+    """Put a hax in `directory` that accepts `--md` only if `has_md`, as older ones reject it."""
+    script = pathlib.Path(directory, "hax")
+    script.write_text('#!/bin/sh\n[ "$1" = --md ]\n' if has_md else "#!/bin/sh\nexit 1\n")
+    script.chmod(0o755)
+
+
+def formatter_on_path(has_md: bool | None) -> str | None:
+    """markdown_formatter() with PATH holding only a fake hax, or nothing when `has_md` is None."""
+    with tempfile.TemporaryDirectory() as directory:
+        if has_md is not None:
+            fake_hax(directory, has_md)
+        with mock.patch.dict(os.environ, {"PATH": directory}):
+            found = output.markdown_formatter()
+        return found and found.removeprefix(directory)
+
+
 class OutputTests(unittest.TestCase):
-    def test_auto_display_width_matches_hax(self) -> None:
-        self.assertEqual(output.auto_display_width(19), 20)
-        self.assertEqual(output.auto_display_width(100), 100)
-        self.assertEqual(output.auto_display_width(110), 110)
-        self.assertEqual(output.auto_display_width(111), 100)
+    def test_markdown_formatter_needs_hax_with_md(self) -> None:
+        self.assertEqual(formatter_on_path(has_md=True), "/hax")
+        self.assertIsNone(formatter_on_path(has_md=False))
+        self.assertIsNone(formatter_on_path(has_md=None))
 
     def test_direct_output_is_unchanged(self) -> None:
         value = "word " * 120
@@ -36,36 +54,35 @@ class OutputTests(unittest.TestCase):
             all(len(line.encode()) <= output.AGENT_LINE_BYTES for line in rendered.splitlines())
         )
 
-    def test_tty_output_uses_glow(self) -> None:
+    def test_tty_output_uses_hax(self) -> None:
         stdout = TtyBuffer()
         completed = mock.Mock(returncode=0)
-        with mock.patch.dict(os.environ, {}, clear=True):
-            with mock.patch("sys.stdout", stdout):
-                with mock.patch.object(output.shutil, "which", return_value="/bin/glow"):
-                    with mock.patch.object(
-                        output.shutil, "get_terminal_size", return_value=os.terminal_size((105, 24))
-                    ):
-                        run_patch = mock.patch.object(
-                            output.subprocess, "run", return_value=completed
-                        )
-                        with run_patch as run:
-                            output.write_markdown("# Heading\n", False)
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("sys.stdout", stdout):
+            with mock.patch.object(output, "markdown_formatter", return_value="/bin/hax"):
+                with mock.patch.object(output.subprocess, "run", return_value=completed) as run:
+                    output.write_markdown("# Heading\n", False)
         run.assert_called_once_with(
-            ["/bin/glow", "--width", "105"],
-            input="# Heading\n",
-            text=True,
-            check=False,
+            ["/bin/hax", "--md"], input="# Heading\n", encoding="utf-8", check=False
         )
         self.assertEqual(stdout.getvalue(), "")
 
-    def test_no_render_writes_markdown_on_tty(self) -> None:
+    def test_tty_output_without_hax_is_unchanged(self) -> None:
         stdout = TtyBuffer()
         with mock.patch.dict(os.environ, {}, clear=True):
             with mock.patch("sys.stdout", stdout):
-                with mock.patch.object(output.shutil, "which") as which:
-                    output.write_markdown("# Heading\n", True)
-        which.assert_not_called()
+                with mock.patch.object(output, "markdown_formatter", return_value=None):
+                    output.write_markdown("# Heading\n", False)
         self.assertEqual(stdout.getvalue(), "# Heading\n")
+
+    def test_markdown_stays_unformatted_with_no_render_or_a_dumb_terminal(self) -> None:
+        for environment, no_render in (({}, True), ({"TERM": "dumb"}, False)):
+            stdout = TtyBuffer()
+            with mock.patch.dict(os.environ, environment, clear=True):
+                with mock.patch("sys.stdout", stdout):
+                    with mock.patch.object(output, "markdown_formatter") as formatter:
+                        output.write_markdown("# Heading\n", no_render)
+            formatter.assert_not_called()
+            self.assertEqual(stdout.getvalue(), "# Heading\n", environment)
 
 
 class FormatTests(unittest.TestCase):

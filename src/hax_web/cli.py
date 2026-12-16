@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--provider", choices=PROVIDERS, help=f"override {PROVIDER_ENV} and auto-detection"
     )
     common.add_argument("--json", action="store_true", help="write normalized JSON")
-    common.add_argument("--no-render", action="store_true", help="do not invoke glow")
+    common.add_argument("--no-render", action="store_true", help="do not format Markdown")
     commands = parser.add_subparsers(dest="command", required=True)
 
     search_parser = commands.add_parser("search", parents=[common], help="search the web")

@@ -6,12 +6,14 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
-from typing import Final
+from typing import Final, TextIO
 
 from . import FetchData, SearchData, WebError
 from .markdown import demote_excerpt_headings
 from .text import sanitize_text
 
+# Legacy: hax before 0.8.0 cuts tool output lines at 500 bytes. Remove the line splitting once that
+# version is the oldest supported.
 AGENT_LINE_BYTES: Final = 480
 
 
@@ -57,30 +59,40 @@ def limit_agent_lines(value: str) -> str:
     return "\n".join(lines) + suffix
 
 
-def auto_display_width(terminal_width: int) -> int:
-    width = terminal_width if terminal_width <= 110 else 100
-    return max(width, 20)
+def markdown_formatter() -> str | None:
+    """The path of a hax on PATH that has `--md`, or None."""
+    hax = shutil.which("hax")
+    if hax is None:
+        return None
+    # Empty stdin makes `--md` print nothing and succeed; an older hax rejects the option.
+    try:
+        probe = subprocess.run(
+            [hax, "--md", "-"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return None
+    return hax if probe.returncode == 0 else None
+
+
+def read_by_person(stream: TextIO) -> bool:
+    # A dumb terminal shows no escapes, and agents that run commands in a terminal often use one.
+    return stream.isatty() and os.environ.get("TERM") != "dumb"
 
 
 def write_markdown(value: str, no_render: bool) -> None:
-    if no_render or os.environ.get("AI_AGENT") == "hax" or not sys.stdout.isatty():
+    hax = None if no_render or not read_by_person(sys.stdout) else markdown_formatter()
+    if hax is None:
         sys.stdout.write(limit_agent_lines(value))
         return
-
-    glow = shutil.which("glow")
-    if glow is None:
-        sys.stdout.write(value)
-        return
-
-    terminal_width = shutil.get_terminal_size(fallback=(120, 24)).columns
-    result = subprocess.run(
-        [glow, "--width", str(auto_display_width(terminal_width))],
-        input=value,
-        text=True,
-        check=False,
-    )
+    # hax formats for the terminal it writes to, so it takes stdout itself.
+    sys.stdout.flush()
+    result = subprocess.run([hax, "--md"], input=value, encoding="utf-8", check=False)
     if result.returncode != 0:
-        raise WebError(f"glow exited with status {result.returncode}")
+        raise WebError(f"hax --md exited with status {result.returncode}")
 
 
 def format_search(data: SearchData) -> str:

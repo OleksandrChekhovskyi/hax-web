@@ -7,7 +7,6 @@ A small, dependency-free Python CLI for web search and content extraction, with 
 
 - Python 3.9 or newer
 - Credentials for at least one provider
-- Optional: [`glow`](https://github.com/charmbracelet/glow) for interactive rendering
 
 ## Usage
 
@@ -18,10 +17,10 @@ A small, dependency-free Python CLI for web search and content extraction, with 
 ./hax-web fetch --fresh --max-chars 5000 "https://example.com/article"
 ```
 
-On a terminal, Markdown is rendered with `glow` when available; `--no-render` disables it. Piped or
-redirected output stays raw Markdown, and errors go to stderr. Both commands accept `--json` for
-normalized JSON output. Search returns up to five results by default; fetch output is capped at
-10,000 characters and ends with a truncation note when it reaches the cap.
+On a terminal, Markdown is formatted with `hax --md` when available; `--no-render` disables it.
+Piped or redirected output stays raw Markdown, and errors go to stderr. Both commands accept
+`--json` for normalized JSON output. Search returns up to five results by default; fetch output is
+capped at 10,000 characters and ends with a truncation note when it reaches the cap.
 
 Queries and fetched URLs are sent to the selected provider. Do not use fetch for private,
 authenticated, intranet, credential-bearing, or signed URLs.
