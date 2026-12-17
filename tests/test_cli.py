@@ -13,7 +13,7 @@ from unittest import mock
 
 from support import ROOT
 
-from hax_web import VERSION, FetchData, cache, cli, exa
+from hax_web import VERSION, FetchData, SearchData, SearchResult, WebError, cache, cli, exa
 
 URL = "https://example.com/doc"
 
@@ -164,12 +164,134 @@ class FetchTests(unittest.TestCase):
         self.assertNotIn("line 100", printed)
         self.assertIn("Full page:", notes)
 
+    def test_without_a_home_directory_the_page_is_not_saved(self) -> None:
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": ""}):
+            with mock.patch.object(pathlib.Path, "home", side_effect=RuntimeError("no home")):
+                printed, notes, _ = self.fetch("--max-chars", "200")
+        self.assertIn("line 1\n", printed)
+        self.assertIn("The rest could not be saved", notes)
+
     def test_unsaved_page_still_shows_its_start(self) -> None:
         (self.cache_home / "hax-web").write_text("not a directory")
         printed, notes, _ = self.fetch("--max-chars", "200")
         self.assertIn("line 1\n", printed)
         self.assertIn("hax-web: cannot save the page:", notes)
         self.assertIn("The rest could not be saved", notes)
+
+
+class SearchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.cache_home = pathlib.Path(directory.name)
+        environment = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.cache_home)})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.available = 30
+
+    def results(self, query: str, limit: int) -> SearchData:
+        """As a provider answers: up to `limit` of the results it has for `query`."""
+        found: list[SearchResult] = [
+            {
+                "title": f"R{index}",
+                "url": f"https://r{index}.test",
+                "published_at": "",
+                "author": "",
+                "excerpt": "x",
+            }
+            for index in range(1, min(limit, self.available) + 1)
+        ]
+        return {"query": query, "results": found}
+
+    def search(self, *args: str) -> tuple[str, str, mock.Mock]:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(exa, "search", side_effect=self.results) as provider:
+            with mock.patch("sys.stdout", stdout), mock.patch("sys.stderr", stderr):
+                cli.main(["search", "q", "--provider", "exa", "--no-render", *args])
+        return stdout.getvalue(), stderr.getvalue(), provider
+
+    def test_search_asks_for_what_the_provider_returns_at_its_base_price(self) -> None:
+        printed, _, provider = self.search()
+        provider.assert_called_once_with("q", exa.SEARCH_RESULTS)
+        saved = cache.search_path("exa", "q").with_suffix(".md")
+        self.assertIn("# 5. R5\n", printed)
+        self.assertNotIn("# 6. R6", printed)
+        self.assertIn(f"More results, in full in `{saved}`:", printed)
+        self.assertIn("\n10. R10 · <https://r10.test> · lines ", printed)
+        self.assertIn("# 10. R10\n", saved.read_text())
+
+    def test_saved_results_answer_a_repeat_search_that_shows_more(self) -> None:
+        self.search()
+        printed, _, provider = self.search("-n", "8")
+        provider.assert_not_called()
+        self.assertIn("# 8. R8\n", printed)
+        _, _, provider = self.search("-n", "15")
+        provider.assert_called_once_with("q", 15)
+        _, _, provider = self.search("--fresh")
+        provider.assert_called_once_with("q", exa.SEARCH_RESULTS)
+
+    def test_saved_results_that_hold_all_the_provider_found_are_reused(self) -> None:
+        self.available = 3
+        self.search()
+        printed, _, provider = self.search("-n", "8")
+        provider.assert_not_called()
+        self.assertIn("# 3. R3\n", printed)
+
+    def test_json_returns_the_results_shown_in_full(self) -> None:
+        printed, _, _ = self.search("--json", "-n", "3")
+        self.assertEqual(
+            [result["title"] for result in json.loads(printed)["results"]], ["R1", "R2", "R3"]
+        )
+
+    def test_results_whose_markdown_is_from_another_save_are_not_reused(self) -> None:
+        self.search()
+        cache.save(cache.search_path("exa", "q").with_suffix(".md"), "# From another search\n")
+        _, _, provider = self.search()
+        provider.assert_called_once()
+
+    def test_saved_results_for_another_query_are_not_reused(self) -> None:
+        self.search()
+        saved = cache.search_path("exa", "q")
+        stored = json.loads(saved.read_text())
+        stored["search"]["query"] = "another query"
+        cache.save(saved, json.dumps(stored))
+        _, _, provider = self.search()
+        provider.assert_called_once()
+
+    def test_arguments_that_are_not_utf8_are_rejected(self) -> None:
+        for command in (["search", "bad\udcff"], ["fetch", "https://a.test/bad\udcff"]):
+            with self.assertRaisesRegex(WebError, "not valid UTF-8"):
+                cli.main([*command, "--provider", "exa"])
+
+    def test_markdown_saved_without_its_json_still_serves_the_output(self) -> None:
+        real_save = cache.save
+
+        def fail_on_json(path: pathlib.Path, document: str) -> None:
+            if path.suffix == ".json":
+                raise OSError("disk full")
+            real_save(path, document)
+
+        with mock.patch.object(cache, "save", side_effect=fail_on_json):
+            printed, notes, _ = self.search()
+        self.assertIn("disk full", notes)
+        self.assertIn("More results, in full in `", printed)
+        self.assertIn("· lines ", printed)
+
+    def test_a_failed_save_reports_it_and_lists_results_without_lines(self) -> None:
+        # An earlier search's Markdown must not be offered as this one's.
+        self.search()
+        with mock.patch.object(cache, "save", side_effect=OSError("disk full")):
+            printed, notes, _ = self.search("--fresh")
+        self.assertIn("hax-web: cannot save the results: disk full", notes)
+        self.assertIn("\nMore results:\n\n6. R6 · <https://r6.test>\n", printed)
+
+    def test_without_a_home_directory_nothing_is_saved(self) -> None:
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": ""}):
+            with mock.patch.object(pathlib.Path, "home", side_effect=RuntimeError("no home")):
+                printed, notes, provider = self.search()
+        provider.assert_called_once()
+        self.assertEqual(notes, "")
+        self.assertIn("\nMore results:\n", printed)
 
 
 class CliTests(unittest.TestCase):

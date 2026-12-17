@@ -45,6 +45,9 @@ class Provider(Protocol):
     reference. Providers read their own credentials, send requests through `transport.post_json`,
     and use only the standard library."""
 
+    # The most results one search request returns at its base price, which a search asks for.
+    SEARCH_RESULTS: int
+
     def search(self, query: str, limit: int) -> SearchData: ...
 
     def fetch(self, url: str, max_chars: int, fresh: bool) -> FetchData: ...

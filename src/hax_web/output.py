@@ -8,7 +8,7 @@ import sys
 import urllib.parse
 from typing import Final, NamedTuple, TextIO
 
-from . import FetchData, SearchData, WebError
+from . import FetchData, SearchData, SearchResult, WebError
 from .markdown import (
     close_raw_block,
     demote_excerpt_headings,
@@ -19,6 +19,10 @@ from .markdown import (
 from .text import sanitize_text
 
 ISO_TIMESTAMP: Final = re.compile(r"(\d{4}-\d{2}-\d{2})T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?")
+
+# Results after those shown in full are listed by title up to this many, keeping the output short
+# when a provider returns dozens.
+SEARCH_LISTED_RESULTS: Final = 5
 
 # Ends a saved page that the provider returned only in part.
 INCOMPLETE_NOTE: Final = "*The page continues beyond what the provider returned.*"
@@ -132,21 +136,68 @@ def metadata_line(url: str, published_at: str, author: str) -> str:
     return " · ".join(fields)
 
 
-def format_search(data: SearchData) -> str:
-    lines = [f"Search results: {markdown_label(data['query'])}"]
+def result_lines(index: int, result: SearchResult) -> list[str]:
+    lines = [f"# {index}. {markdown_label(result['title'])}"]
+    metadata = metadata_line(result["url"], result["published_at"], result["author"])
+    if metadata:
+        lines.append(metadata)
+    if result["excerpt"]:
+        lines.extend(["", strip_permalinks(demote_excerpt_headings(result["excerpt"]))])
+    return lines
+
+
+def search_document(data: SearchData) -> tuple[str, list[tuple[int, int]]]:
+    """Every result in full as Markdown, and the first and last line of each, numbered from 1."""
+    text = f"Search results: {markdown_label(data['query'])}"
     if not data["results"]:
-        lines.extend(["", "No results."])
+        text += "\n\nNo results."
+    newlines = 0
+    ranges = []
     for index, result in enumerate(data["results"], 1):
-        if index > 1:
-            lines.extend(["", "---"])
-        lines.extend(["", f"# {index}. {markdown_label(result['title'])}"])
-        metadata = metadata_line(result["url"], result["published_at"], result["author"])
-        if metadata:
-            lines.append(metadata)
-        if result["excerpt"]:
-            excerpt = strip_permalinks(demote_excerpt_headings(result["excerpt"]))
-            lines.extend(["", excerpt])
-    return "\n".join(lines) + "\n"
+        separator = "\n\n---\n\n" if index > 1 else "\n\n"
+        block = "\n".join(result_lines(index, result))
+        first = newlines + separator.count("\n") + 1
+        newlines += separator.count("\n") + block.count("\n")
+        ranges.append((first, newlines + 1))
+        text += separator + block
+    return text + "\n", ranges
+
+
+def result_summary(index: int, result: SearchResult, lines: tuple[int, int] | None) -> str:
+    fields = [markdown_label(result["title"])]
+    if result["url"]:
+        fields.append(f"<{display_url(result['url'])}>")
+    if result["published_at"]:
+        fields.append(markdown_label(display_date(result["published_at"])))
+    if lines is not None:
+        fields.append(f"lines {lines[0]}–{lines[1]}")
+    return f"{index}. {' · '.join(fields)}"
+
+
+def format_search(data: SearchData, shown: int | None = None, saved_path: str | None = None) -> str:
+    """Search results as Markdown: the first `shown` in full, or all when it is None, and the next
+    few by title, with their lines in the Markdown saved at `saved_path`, then a count of the
+    rest."""
+    document, ranges = search_document(data)
+    results = data["results"]
+    if shown is None or shown >= len(results):
+        return document
+    parts = ["\n".join(document.split("\n")[: ranges[shown - 1][1]]), "", "---", ""]
+    if saved_path is None:
+        parts.append("More results:")
+    else:
+        parts.append(f"More results, in full in `{saved_path}`:")
+    parts.append("")
+    listed = results[shown : shown + SEARCH_LISTED_RESULTS]
+    for index, result in enumerate(listed, shown + 1):
+        lines = None if saved_path is None else ranges[index - 1]
+        parts.append(result_summary(index, result, lines))
+    unlisted = len(results) - shown - len(listed)
+    if unlisted and saved_path is not None:
+        parts.extend(["", f"[{unlisted} more results, only in the saved file]"])
+    elif unlisted:
+        parts.extend(["", f"[{unlisted} more results; a larger -n shows them]"])
+    return "\n".join(parts) + "\n"
 
 
 def format_fetch(page: FetchData) -> str:

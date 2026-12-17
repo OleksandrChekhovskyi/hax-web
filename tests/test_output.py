@@ -213,6 +213,59 @@ class FormatTests(unittest.TestCase):
         self.assertNotIn("continues beyond", output.format_fetch(page))
 
 
+def results(count: int) -> SearchData:
+    return {
+        "query": "q",
+        "results": [
+            {
+                "title": f"R{index}",
+                "url": f"https://r{index}.test",
+                "published_at": "2026-12-01T00:00:00Z" if index == 3 else "",
+                "author": "",
+                "excerpt": f"Line one of {index}.\nLine two.",
+            }
+            for index in range(1, count + 1)
+        ],
+    }
+
+
+class SearchViewTests(unittest.TestCase):
+    def test_document_numbers_each_result_s_lines(self) -> None:
+        document, ranges = output.search_document(results(2))
+        lines = document.splitlines()
+        self.assertEqual(ranges, [(3, 7), (11, 15)])
+        self.assertEqual(lines[2], "# 1. R1")
+        self.assertEqual(lines[6], "Line two.")
+        self.assertEqual(lines[10], "# 2. R2")
+        self.assertEqual(len(lines), 15)
+
+    def test_later_results_are_listed_with_their_lines_in_the_saved_file(self) -> None:
+        rendered = output.format_search(results(4), 2, "/c/q.md")
+        self.assertTrue(rendered.startswith(output.search_document(results(2))[0]), rendered)
+        self.assertTrue(
+            rendered.endswith(
+                "\n---\n\nMore results, in full in `/c/q.md`:\n\n"
+                "3. R3 · <https://r3.test> · 2026-12-01 · lines 19–23\n"
+                "4. R4 · <https://r4.test> · lines 27–31\n"
+            ),
+            rendered,
+        )
+
+    def test_results_past_the_list_are_counted(self) -> None:
+        rendered = output.format_search(results(9), 1, "/c/q.md")
+        self.assertIn("\n6. R6 ·", rendered)
+        self.assertNotIn("R7", rendered)
+        self.assertTrue(rendered.endswith("\n[3 more results, only in the saved file]\n"))
+        unsaved = output.format_search(results(9), 1, None)
+        self.assertIn("\nMore results:\n\n2. R2 · <https://r2.test>\n", unsaved)
+        self.assertTrue(unsaved.endswith("\n[3 more results; a larger -n shows them]\n"))
+
+    def test_results_within_the_shown_count_are_all_in_full(self) -> None:
+        self.assertEqual(
+            output.format_search(results(2), 5, "/c/q.md"), output.format_search(results(2))
+        )
+
+
 class ExcerptTests(unittest.TestCase):
     def test_page_within_the_limit_is_whole(self) -> None:
         self.assertEqual(

@@ -1,5 +1,5 @@
-"""Fetched pages saved as Markdown files, which output that shows only a page's start points to, and
-which a repeated fetch reuses instead of asking the provider again."""
+"""Fetched pages and search results saved as files, which output that shows only part of them points
+to, and which a repeated fetch or search reuses instead of asking the provider again."""
 
 from __future__ import annotations
 
@@ -12,14 +12,16 @@ import tempfile
 import urllib.parse
 from typing import Final
 
-# A saved page answers repeated fetches for a day. It stays readable for a week, since the path in
-# earlier output may be read long after the fetch, as when a conversation is resumed.
+# A saved page answers repeated fetches for a day, and saved results repeated searches for an hour,
+# as results go stale sooner. Both stay readable for a week, since a path in earlier output may be
+# read long after, as when a conversation is resumed.
 REUSE_SECONDS: Final = 24 * 60 * 60
+SEARCH_REUSE_SECONDS: Final = 60 * 60
 KEEP_SECONDS: Final = 7 * 24 * 60 * 60
 
 SLUG_MAX_CHARS: Final = 80
-# The names save() writes: pages, and the temporary files it renames into place.
-SAVED_NAME: Final = re.compile(r".+-[0-9a-f]{8}\.md|\..+\.tmp")
+# The names save() writes: pages and results, and the temporary files it renames into place.
+SAVED_NAME: Final = re.compile(r".+-[0-9a-f]{8}\.(?:md|json)|\..+\.tmp")
 
 
 def cache_home() -> pathlib.Path:
@@ -32,20 +34,36 @@ def pages_dir() -> pathlib.Path:
     return cache_home() / "fetch"
 
 
+def searches_dir() -> pathlib.Path:
+    return cache_home() / "search"
+
+
+def saved_name(provider: str, key: str, readable: str, fallback: str) -> str:
+    """A file name, without extension, that reads as `readable`; a hash of the provider and `key`
+    keeps names unique."""
+    digest = hashlib.sha256(f"{provider}\n{key}".encode()).hexdigest()[:8]
+    slug = re.sub(r"[^a-z0-9.]+", "-", readable.lower()).strip("-.")
+    return f"{slug[:SLUG_MAX_CHARS].rstrip('-.') or fallback}-{digest}"
+
+
 def page_path(provider: str, url: str) -> pathlib.Path:
-    """Where the page at `url`, as `provider` returns it, is saved. The name reads as the URL's host
-    and path; a hash of the provider and the whole URL keeps names unique."""
+    """Where the page at `url`, as `provider` returns it, is saved, named for its host and path."""
     parts = urllib.parse.urlsplit(url)
-    digest = hashlib.sha256(f"{provider}\n{url}".encode()).hexdigest()[:8]
-    slug = re.sub(r"[^a-z0-9.]+", "-", (parts.netloc + parts.path).lower()).strip("-.")
-    slug = slug[:SLUG_MAX_CHARS].rstrip("-.") or "page"
-    return pages_dir() / f"{slug}-{digest}.md"
+    return pages_dir() / f"{saved_name(provider, url, parts.netloc + parts.path, 'page')}.md"
 
 
-def load(path: pathlib.Path, now: float) -> str | None:
-    """The page saved at `path`, or None when there is none younger than REUSE_SECONDS."""
+def search_path(provider: str, query: str) -> pathlib.Path:
+    """Where the results of searching `provider` for `query` are saved, as JSON; the same path with
+    an .md extension holds them as Markdown. Spaces around the query, which providers drop, do not
+    change it."""
+    query = query.strip()
+    return searches_dir() / f"{saved_name(provider, query, query, 'search')}.json"
+
+
+def load(path: pathlib.Path, now: float, reuse_seconds: float = REUSE_SECONDS) -> str | None:
+    """The file saved at `path`, or None when there is none younger than `reuse_seconds`."""
     try:
-        if now - path.stat().st_mtime >= REUSE_SECONDS:
+        if now - path.stat().st_mtime >= reuse_seconds:
             return None
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -71,10 +89,14 @@ def save(path: pathlib.Path, document: str) -> None:
 def prune(now: float) -> None:
     """Delete saved files older than KEEP_SECONDS, as far as possible, and nothing else."""
     try:
-        entries = list(os.scandir(pages_dir()))
-    # RuntimeError: there is no home directory to hold a cache.
-    except (OSError, RuntimeError):
+        directories = [pages_dir(), searches_dir()]
+    # There is no home directory to hold a cache.
+    except RuntimeError:
         return
+    entries: list[os.DirEntry[str]] = []
+    for directory in directories:
+        with contextlib.suppress(OSError):
+            entries.extend(os.scandir(directory))
     for entry in entries:
         if not SAVED_NAME.fullmatch(entry.name):
             continue

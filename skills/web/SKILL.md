@@ -16,8 +16,10 @@ hax-web search -n 10 "C23 constexpr compiler support"
 ```
 
 Search returns Markdown with ranked titles, source URLs, dates when known, and relevant excerpts.
-Use focused search-engine queries, not long prompts. The default five results usually suffice;
-increase `-n` only when broader coverage is useful.
+Use focused search-engine queries, not long prompts. The top five results are shown in full; the
+next few are listed by title and URL, with their line ranges in a saved file that holds every result
+in full, often more than are listed. Fetch a promising URL directly, or read a result from that
+file at its lines, rather than searching again: a larger `-n` shows the first results again too.
 
 ## Fetch
 

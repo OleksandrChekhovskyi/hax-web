@@ -12,6 +12,9 @@ API_BASE: Final = "https://api.exa.ai"
 # A highlight joins the passages it quotes with this paragraph.
 ELISION: Final = "\n\n...\n\n"
 
+# Results beyond the tenth cost extra.
+SEARCH_RESULTS: int = 10
+
 
 def unavailable() -> str | None:
     return None if os.environ.get("EXA_API_KEY") else "EXA_API_KEY is not set"

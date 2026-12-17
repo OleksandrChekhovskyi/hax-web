@@ -19,11 +19,16 @@ A small, dependency-free Python CLI for web search and content extraction, with 
 
 On a terminal, Markdown is formatted with `hax --md` when available; `--no-render` disables it.
 Piped or redirected output stays raw Markdown, and errors go to stderr. Both commands accept
-`--json` for normalized JSON output. Search returns up to five results by default.
+`--json` for normalized JSON output.
+
+Search shows five results in full and lists the next few by title; `-n` changes how many are shown
+in full. It keeps every result the provider returns for its base price in `~/.cache/hax-web`, and
+reuses them for an hour; `--fresh` searches anew. A larger `-n` than that searches again, which
+past 10 results costs extra with Exa.
 
 Fetch keeps a copy of each page in `~/.cache/hax-web` for a week and reuses it for a day; `--fresh`
-fetches anew, and `--json` neither saves nor reuses one. Piped output of a long page shows its start, with the path of the saved copy on
-stderr; `--full` shows the whole page.
+fetches anew, and `--json` neither saves nor reuses one. Piped output of a long page shows its
+start, with the path of the saved copy on stderr; `--full` shows the whole page.
 
 Queries and fetched URLs are sent to the selected provider. Do not use fetch for private,
 authenticated, intranet, credential-bearing, or signed URLs.

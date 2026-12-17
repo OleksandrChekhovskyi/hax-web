@@ -25,6 +25,9 @@ KEPT_ESCAPES: Final = "\\`*_[]<>&~"
 # A line-start bullet is the one such escape that hides block structure.
 ESCAPED_BULLET: Final = re.compile(r"^( *)\\\*(?= )", re.M)
 
+# Searches cost the same for up to 50 results, the most one returns.
+SEARCH_RESULTS: int = 50
+
 
 def unavailable() -> str | None:
     return None if os.environ.get("DEEPSEEK_API_KEY") else "DEEPSEEK_API_KEY is not set"

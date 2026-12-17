@@ -49,6 +49,9 @@ LINK: Final = re.compile(r"【\d+†([^†】]*)[^】]*】")
 # starts with one, and a line holding only the indent and a backtick closes the block.
 CODE_OPENER: Final = re.compile(r"( {4,})`(.+)")
 
+# The endpoint returns its whole result set, around 20, whatever the limit.
+SEARCH_RESULTS: int = 50
+
 
 class Credentials(NamedTuple):
     access_token: str

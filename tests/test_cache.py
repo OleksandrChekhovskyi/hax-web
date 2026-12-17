@@ -35,6 +35,14 @@ class CacheTests(unittest.TestCase):
         long_name = cache.page_path("exa", "https://a.test/" + "segment/" * 30).name
         self.assertLessEqual(len(long_name), cache.SLUG_MAX_CHARS + len("-01234567.md"))
 
+    def test_search_name_reads_as_the_query_and_is_unique_per_provider_and_query(self) -> None:
+        path = cache.search_path("exa", "C23 constexpr changes")
+        self.assertEqual(path.parent, self.root / "hax-web" / "search")
+        self.assertRegex(path.name, r"^c23-constexpr-changes-[0-9a-f]{8}\.json$")
+        self.assertEqual(cache.search_path("exa", " C23 constexpr changes "), path)
+        self.assertNotEqual(cache.search_path("exa", "C23  constexpr changes"), path)
+        self.assertNotEqual(cache.search_path("codex", "C23 constexpr changes"), path)
+
     def test_relative_cache_home_is_ignored(self) -> None:
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": "relative"}):
             self.assertEqual(cache.cache_home(), pathlib.Path.home() / ".cache" / "hax-web")
@@ -56,11 +64,15 @@ class CacheTests(unittest.TestCase):
         cache.save(recent, "recent\n")
         now = recent.stat().st_mtime
         os.utime(old, (now - cache.KEEP_SECONDS, now - cache.KEEP_SECONDS))
+        results = cache.search_path("exa", "old query")
+        cache.save(results, "{}")
+        os.utime(results, (now - cache.KEEP_SECONDS, now - cache.KEEP_SECONDS))
         other = cache.pages_dir() / "notes.txt"
         other.write_text("not a saved page\n")
         os.utime(other, (now - cache.KEEP_SECONDS, now - cache.KEEP_SECONDS))
         cache.prune(now)
         self.assertEqual(sorted(cache.pages_dir().iterdir()), sorted([other, recent]))
+        self.assertFalse(results.exists())
 
     def test_prune_without_a_home_directory_does_nothing(self) -> None:
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": ""}):
