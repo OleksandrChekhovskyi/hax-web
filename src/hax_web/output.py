@@ -6,13 +6,29 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
-from typing import Final, TextIO
+from typing import Final, NamedTuple, TextIO
 
 from . import FetchData, SearchData, WebError
-from .markdown import demote_excerpt_headings, drop_leading_title, strip_permalinks
+from .markdown import (
+    close_raw_block,
+    demote_excerpt_headings,
+    drop_leading_title,
+    outline,
+    strip_permalinks,
+)
 from .text import sanitize_text
 
 ISO_TIMESTAMP: Final = re.compile(r"(\d{4}-\d{2}-\d{2})T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?")
+
+# Ends a saved page that the provider returned only in part.
+INCOMPLETE_NOTE: Final = "*The page continues beyond what the provider returned.*"
+# The same, among the notes on stderr, where it survives a filter such as grep.
+PARTIAL_PAGE_NOTE: Final = "[The provider returned only part of this page.]\n"
+
+# Sections beyond these are counted rather than listed, and longer titles are cut, keeping the note
+# to a few lines.
+OUTLINE_MAX_SECTIONS: Final = 20
+OUTLINE_TITLE_MAX_CHARS: Final = 60
 
 # Legacy: hax before 0.8.0 cuts tool output lines at 500 bytes. Remove the line splitting once that
 # version is the oldest supported.
@@ -85,10 +101,12 @@ def read_by_person(stream: TextIO) -> bool:
     return stream.isatty() and os.environ.get("TERM") != "dumb"
 
 
-def write_markdown(value: str, no_render: bool) -> None:
+def write_markdown(value: str, no_render: bool, keep_long_lines: bool = False) -> None:
+    """Write Markdown to stdout, formatted for a person at a terminal. `keep_long_lines` skips the
+    line splitting for hax, which output piped into a search must not have."""
     hax = None if no_render or not read_by_person(sys.stdout) else markdown_formatter()
     if hax is None:
-        sys.stdout.write(limit_agent_lines(value))
+        sys.stdout.write(value if keep_long_lines else limit_agent_lines(value))
         return
     # hax formats for the terminal it writes to, so it takes stdout itself.
     sys.stdout.flush()
@@ -137,5 +155,67 @@ def format_fetch(page: FetchData) -> str:
     lines.append(metadata_line(page["url"], page["published_at"], page["author"]))
     lines.extend(["", "---", "", content])
     if page["truncated"]:
-        lines.extend(["", "*Content truncated at the character limit.*"])
+        lines.extend(["", INCOMPLETE_NOTE])
     return "\n".join(lines) + "\n"
+
+
+def is_incomplete(document: str) -> bool:
+    return document.rstrip("\n").endswith(INCOMPLETE_NOTE)
+
+
+def sections_note(lines: list[str], start: int) -> str | None:
+    sections = outline(lines, start)
+    if not sections:
+        return None
+    listed = []
+    for section in sections[:OUTLINE_MAX_SECTIONS]:
+        title = section.title
+        if len(title) > OUTLINE_TITLE_MAX_CHARS:
+            title = title[: OUTLINE_TITLE_MAX_CHARS - 1] + "…"
+        listed.append(f"{title} {section.first_line}–{section.last_line}")
+    unlisted = len(sections) - len(listed)
+    more = f" · {unlisted} more" if unlisted else ""
+    return f"[Later sections, by line: {' · '.join(listed)}{more}]"
+
+
+class Excerpt(NamedTuple):
+    text: str
+    notes: str  # empty when `text` is the whole page
+
+
+def page_excerpt(document: str, max_chars: int, saved_path: str | None) -> Excerpt:
+    """The start of a fetched page in whole lines within `max_chars`, and notes on the lines shown,
+    where the whole page is saved, and the sections after them, with line numbers in the saved
+    file. A page within `max_chars` comes back whole, without notes."""
+    if len(document) <= max_chars:
+        return Excerpt(document, "")
+    # Lines end only at newlines, as tools reading the saved file count them; splitlines() would
+    # also end them at the Unicode separators that pages contain.
+    lines = re.findall(r"[^\n]*\n|[^\n]+\Z", document)
+    shown_lines = 0
+    shown_chars = 0
+    for line in lines:
+        if shown_chars + len(line) > max_chars:
+            break
+        shown_lines += 1
+        shown_chars += len(line)
+
+    excerpt = "".join(lines[:shown_lines])
+    shown = f"Showing lines 1–{shown_lines} of {len(lines)}."
+    # A long line, as a paragraph can be, would otherwise leave little of the page shown, perhaps
+    # no more than its title.
+    if not shown_lines or shown_chars < max_chars // 2:
+        excerpt += lines[shown_lines][: max_chars - shown_chars]
+        shown_lines += 1
+        shown = f"Showing lines 1–{shown_lines} of {len(lines)}, line {shown_lines} only in part."
+    if saved_path is None:
+        rest = "The rest could not be saved; fetch again with a larger --max-chars to see it."
+    else:
+        rest = f"Full page: {saved_path}"
+    notes = [f"[{shown} {rest}]\n"]
+    if is_incomplete(document):
+        notes.append(PARTIAL_PAGE_NOTE)
+    sections = sections_note(lines, shown_lines)
+    if sections is not None:
+        notes.append(sections + "\n")
+    return Excerpt(close_raw_block(excerpt.rstrip("\n")) + "\n", "".join(notes))

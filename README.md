@@ -14,13 +14,16 @@ A small, dependency-free Python CLI for web search and content extraction, with 
 ./hax-web search "C23 constexpr changes"
 ./hax-web search -n 10 "recent Linux io_uring changes"
 ./hax-web fetch "https://example.com/article"
-./hax-web fetch --fresh --max-chars 5000 "https://example.com/article"
+./hax-web fetch --fresh "https://example.com/article"
 ```
 
 On a terminal, Markdown is formatted with `hax --md` when available; `--no-render` disables it.
 Piped or redirected output stays raw Markdown, and errors go to stderr. Both commands accept
-`--json` for normalized JSON output. Search returns up to five results by default; fetch output is
-capped at 10,000 characters and ends with a truncation note when it reaches the cap.
+`--json` for normalized JSON output. Search returns up to five results by default.
+
+Fetch keeps a copy of each page in `~/.cache/hax-web` for a week and reuses it for a day; `--fresh`
+fetches anew, and `--json` neither saves nor reuses one. Piped output of a long page shows its start, with the path of the saved copy on
+stderr; `--full` shows the whole page.
 
 Queries and fetched URLs are sent to the selected provider. Do not use fetch for private,
 authenticated, intranet, credential-bearing, or signed URLs.
@@ -37,14 +40,15 @@ hax-web uses the first provider in the table whose credentials are present. Set 
 to choose one, or pass `--provider` to `search` or `fetch` for a single run. `./hax-web providers`
 shows which providers are ready and which one is selected.
 
-`deepseek` cannot fetch PDFs, and fetched pages lose links and code formatting; code examples on
-some sites are dropped. `--fresh` has no effect.
+`deepseek` cannot fetch PDFs, may return only the first part of a long page without saying so, and
+fetched pages lose links and code formatting; code examples on some sites are dropped. `--fresh`
+skips only the saved copy.
 
 `codex` uses the web search behind the Codex CLI, through an endpoint OpenAI does not document; it
 may change or stop working without notice. hax-web never renews the login itself: when it expires,
 use the codex provider in hax or run `codex` to renew it. Search results show publication dates as
 ages such as "5 months ago" and omit authors. Fetched pages include the site's navigation and lose
-link targets, and `--fresh` has no effect.
+link targets, and `--fresh` skips only the saved copy.
 
 ## Source installation
 

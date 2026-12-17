@@ -41,6 +41,10 @@ def select_provider(flag: str | None) -> Provider:
     return PROVIDERS[name]
 
 
+def provider_name(provider: Provider) -> str:
+    return next(name for name, registered in PROVIDERS.items() if registered is provider)
+
+
 def describe_providers() -> str:
     requested = requested_provider(None)
     reasons = unavailable_reasons()

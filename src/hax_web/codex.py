@@ -27,9 +27,9 @@ CLIENT_HEADERS: Final = {
     "User-Agent": f"codex_cli_rs/0.144.1 hax-web/{VERSION}",
 }
 
-# Each open returns a window of about 150-270 page lines, so a 10,000-character fetch rarely needs a
-# second; the cap bounds pages whose windows come back nearly empty.
-MAX_WINDOWS: Final = 5
+# Each open returns a window of about 150-270 page lines and is one request, so the cap bounds how
+# long a long page takes, and pages whose windows come back nearly empty.
+MAX_WINDOWS: Final = 10
 
 # The model-facing output holds one block per search result: a title line, then a line citing the
 # result's ref_id with metadata fields ahead of the excerpt:
@@ -280,7 +280,10 @@ def fetch(url: str, max_chars: int, fresh: bool) -> FetchData:
     page_lines: list[str] = []
     chars = 0
     next_line = 0
+    # A window may come back without the page's length, so the largest one seen counts.
+    total_lines = 0
     for opened in range(1, MAX_WINDOWS + 1):
+        total_lines = max(total_lines, window.total_lines)
         # Windows overlap: one opened at a line starts some lines before it.
         new_lines = [text for number, text in window.lines if number >= next_line]
         if not new_lines:
@@ -288,14 +291,18 @@ def fetch(url: str, max_chars: int, fresh: bool) -> FetchData:
         page_lines.extend(new_lines)
         chars += sum(len(text) + 1 for text in new_lines)
         next_line = window.lines[-1][0] + 1
-        if chars >= max_chars or next_line >= window.total_lines or opened == MAX_WINDOWS:
+        if chars >= max_chars or next_line >= total_lines or opened == MAX_WINDOWS:
             break
-        window = open_window(session_id, url, next_line)
+        try:
+            window = open_window(session_id, url, next_line)
+        except WebError:
+            # The lines already read are still the page's start, marked as cut short below.
+            break
 
     content = "\n".join(fence_code_blocks(page_lines)).strip()
     if not content:
         raise WebError(f"Codex returned no content for {url}")
-    truncated = len(content) > max_chars or next_line < window.total_lines
+    truncated = len(content) > max_chars or next_line < total_lines
     content = content[:max_chars].rstrip()
     return {
         "requested_url": url,

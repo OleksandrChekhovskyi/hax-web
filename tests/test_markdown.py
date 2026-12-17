@@ -5,6 +5,7 @@ import unittest
 import support  # noqa: F401
 
 from hax_web import markdown
+from hax_web.markdown import Section
 
 
 class RawBlockTests(unittest.TestCase):
@@ -87,6 +88,8 @@ class CleanupTests(unittest.TestCase):
             markdown.strip_permalinks(value),
             "## Usage\nrun(args)\nbreak  \nA ¶ in text\n```\ncode ¶\n```",
         )
+        spaced = "a" + " " * 20000 + "b ¶\n"
+        self.assertEqual(markdown.strip_permalinks(spaced), "a" + " " * 20000 + "b\n")
 
     def test_leading_title_is_dropped_only_when_repeated(self) -> None:
         for value, expected in (
@@ -101,6 +104,58 @@ class CleanupTests(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 self.assertEqual(markdown.drop_leading_title(value, "Page"), expected)
+
+
+def lines_of(value: str) -> list[str]:
+    return value.splitlines(keepends=True)
+
+
+class OutlineTests(unittest.TestCase):
+    def test_lists_the_main_sections_from_the_start_line_with_their_lines(self) -> None:
+        page = lines_of("# Page\nintro\n## A\na\n## B\n### B1\nb\n## C\nc\n")
+        self.assertEqual(
+            markdown.outline(page, 2),
+            [Section("A", 3, 4), Section("B", 5, 7), Section("C", 8, 9)],
+        )
+
+    def test_adds_the_next_level_when_the_main_one_has_few_sections(self) -> None:
+        page = lines_of("## Reference\n### get\nx\n### put\ny\n## Notes\nz\n")
+        self.assertEqual(
+            markdown.outline(page, 0),
+            [
+                Section("Reference", 1, 5),
+                Section("get", 2, 3),
+                Section("put", 4, 5),
+                Section("Notes", 6, 7),
+            ],
+        )
+
+    def test_level_one_counts_only_without_deeper_headings(self) -> None:
+        # As DeepSeek returns code: unfenced, with comments that read as level-1 headings.
+        page = lines_of("# Page\n## Usage\nrun()\n# Expected output:\n#     42\n## Notes\nn\n")
+        self.assertEqual(
+            markdown.outline(page, 1), [Section("Usage", 2, 5), Section("Notes", 6, 7)]
+        )
+        page = lines_of("# One\na\n# Two\nb\n")
+        self.assertEqual(markdown.outline(page, 0), [Section("One", 1, 2), Section("Two", 3, 4)])
+
+    def test_heading_text_drops_only_a_real_closing_sequence(self) -> None:
+        for rest, text in (
+            (" Title ##", "Title"),
+            (" C#", "C#"),
+            (" ##", ""),
+            (" Title #  ", "Title"),
+            (" " * 20000 + "Title", "Title"),
+        ):
+            with self.subTest(rest=rest[:30]):
+                self.assertEqual(markdown.heading_text(rest), text)
+
+    def test_reads_heading_text_and_skips_headings_in_code(self) -> None:
+        page = lines_of("```\n# not a heading\n```\n#  Real   title ##\n# C#\n#\n")
+        self.assertEqual(
+            markdown.outline(page, 0), [Section("Real title", 4, 4), Section("C#", 5, 6)]
+        )
+        self.assertEqual(markdown.outline(page, 6), [])
 
 
 if __name__ == "__main__":

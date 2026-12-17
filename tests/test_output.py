@@ -206,11 +206,81 @@ class FormatTests(unittest.TestCase):
         }
         self.assertTrue(
             output.format_fetch(page).endswith(
-                "```\ncode\n```\n\n*Content truncated at the character limit.*\n"
+                "```\ncode\n```\n\n*The page continues beyond what the provider returned.*\n"
             )
         )
         page["truncated"] = False
-        self.assertNotIn("Content truncated", output.format_fetch(page))
+        self.assertNotIn("continues beyond", output.format_fetch(page))
+
+
+class ExcerptTests(unittest.TestCase):
+    def test_page_within_the_limit_is_whole(self) -> None:
+        self.assertEqual(
+            output.page_excerpt("# Page\n\ntext\n", 100, "/c/p.md"),
+            ("# Page\n\ntext\n", ""),
+        )
+
+    def test_long_page_shows_whole_lines_and_where_the_rest_is(self) -> None:
+        page = "# Page\n\nintro text\n\n## Install\nsteps\n## Usage\nmore\n"
+        self.assertEqual(
+            output.page_excerpt(page, len("# Page\n\nintro text\n") + 3, "/c/p.md"),
+            (
+                "# Page\n\nintro text\n",
+                (
+                    "[Showing lines 1–4 of 8. Full page: /c/p.md]\n"
+                    "[Later sections, by line: Install 5–6 · Usage 7–8]\n"
+                ),
+            ),
+        )
+
+    def test_excerpt_closes_a_code_block_it_cuts(self) -> None:
+        self.assertEqual(
+            output.page_excerpt("```\na\nb\nc\n```\n", 7, "p.md"),
+            ("```\na\n```\n", "[Showing lines 1–2 of 5. Full page: p.md]\n"),
+        )
+
+    def test_overlong_first_line_is_cut_and_an_unsaved_rest_is_explained(self) -> None:
+        self.assertEqual(
+            output.page_excerpt("x" * 50 + "\ny\n", 10, None),
+            (
+                "xxxxxxxxxx\n",
+                (
+                    "[Showing lines 1–1 of 2, line 1 only in part. The rest could not be saved; "
+                    "fetch again with a larger --max-chars to see it.]\n"
+                ),
+            ),
+        )
+
+    def test_a_limit_below_the_first_line_shows_part_of_it(self) -> None:
+        self.assertEqual(
+            output.page_excerpt("# Title\nbody\n", 1, "p.md").notes.splitlines()[0],
+            "[Showing lines 1–1 of 2, line 1 only in part. Full page: p.md]",
+        )
+
+    def test_long_paragraph_after_the_header_is_shown_in_part(self) -> None:
+        page = "# Page\n\n---\n\n" + "word " * 40 + "\nend\n"
+        text, notes = output.page_excerpt(page, 60, "p.md")
+        self.assertEqual(text, "# Page\n\n---\n\n" + "word " * 9 + "wo\n")
+        self.assertEqual(notes, "[Showing lines 1–5 of 6, line 5 only in part. Full page: p.md]\n")
+
+    def test_lines_end_only_at_newlines(self) -> None:
+        # rg -n and sed count a Unicode line separator as part of its line.
+        page = "a\u2028b\n" + "c\n" * 10
+        self.assertEqual(
+            output.page_excerpt(page, 6, "p.md"),
+            ("a\u2028b\nc\n", "[Showing lines 1–2 of 11. Full page: p.md]\n"),
+        )
+
+    def test_long_section_titles_are_cut(self) -> None:
+        page = "intro\n## " + "t" * 100 + "\n"
+        notes = output.page_excerpt(page, 6, "p.md").notes
+        self.assertIn(f"[Later sections, by line: {'t' * 59}… 2–2]", notes)
+
+    def test_many_sections_are_counted_past_the_cap(self) -> None:
+        page = "intro\n" + "".join(f"## S{index}\n" for index in range(25))
+        sections = output.page_excerpt(page, 6, "p.md").notes.splitlines()[-1]
+        self.assertTrue(sections.startswith("[Later sections, by line: S0 2–2 · S1 3–3"), sections)
+        self.assertTrue(sections.endswith("S19 21–21 · 5 more]"), sections)
 
 
 if __name__ == "__main__":

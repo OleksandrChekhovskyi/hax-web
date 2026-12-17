@@ -7,7 +7,7 @@ from unittest import mock
 import support  # noqa: F401
 
 from hax_web import WebError, codex, deepseek, exa
-from hax_web.providers import PROVIDERS, describe_providers, select_provider
+from hax_web.providers import PROVIDERS, describe_providers, provider_name, select_provider
 
 
 class SelectionTests(unittest.TestCase):
@@ -42,6 +42,11 @@ class SelectionTests(unittest.TestCase):
     def test_named_provider_is_selected_even_when_unavailable(self) -> None:
         self.use({"HAX_WEB_PROVIDER": "codex"}, codex="no login")
         self.assertIs(select_provider(None), codex)
+
+    def test_provider_name_is_its_registered_name(self) -> None:
+        self.assertEqual(
+            [provider_name(provider) for provider in PROVIDERS.values()], list(PROVIDERS)
+        )
 
     def test_unknown_environment_provider_is_rejected(self) -> None:
         self.use({"HAX_WEB_PROVIDER": "bing"})

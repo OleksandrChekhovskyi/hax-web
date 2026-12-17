@@ -11,7 +11,9 @@ from typing import Final
 from . import VERSION, JsonObject, JsonValue, WebError
 from .text import sanitize_text
 
-MAX_RESPONSE_BYTES: Final = 2 * 1024 * 1024
+# Room for a page at fetch's character limit even when it arrives as JSON-escaped non-ASCII text,
+# six bytes a character.
+MAX_RESPONSE_BYTES: Final = 4 * 1024 * 1024
 RETRY_STATUSES: Final = {429, 500, 502, 503, 504}
 TRANSPORT_ERRORS: Final = (urllib.error.URLError, http.client.HTTPException, OSError)
 
@@ -68,7 +70,7 @@ def post_json(url: str, payload: JsonObject, headers: dict[str, str], provider: 
             with urllib.request.urlopen(request, timeout=30) as response:
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(raw) > MAX_RESPONSE_BYTES:
-                    raise WebError(f"{provider} response exceeded 2 MiB")
+                    raise WebError(f"{provider} response exceeded {MAX_RESPONSE_BYTES >> 20} MiB")
                 try:
                     data: JsonValue = json.loads(raw)
                 except (json.JSONDecodeError, UnicodeDecodeError) as error:

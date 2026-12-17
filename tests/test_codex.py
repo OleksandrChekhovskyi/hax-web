@@ -217,7 +217,22 @@ class RequestTests(unittest.TestCase):
         responses = [window(index, [str(index)], 100) for index in range(codex.MAX_WINDOWS)]
         with mock.patch.object(codex, "post_json", side_effect=responses):
             page = codex.fetch(PAGE_URL, 10000, False)
-        self.assertEqual((page["content"], page["truncated"]), ("0\n1\n2\n3\n4", True))
+        expected = "\n".join(str(index) for index in range(codex.MAX_WINDOWS))
+        self.assertEqual((page["content"], page["truncated"]), (expected, True))
+
+    def test_fetch_remembers_the_length_a_later_window_leaves_out(self) -> None:
+        empty = window(0, [], 0)
+        empty["output"] = "Page (https://example.com/page)\nNo lines.\n"
+        responses = [window(0, ["a", "b"], 100), empty]
+        with mock.patch.object(codex, "post_json", side_effect=responses):
+            page = codex.fetch(PAGE_URL, 10000, False)
+        self.assertEqual((page["content"], page["truncated"]), ("a\nb", True))
+
+    def test_fetch_keeps_the_start_when_a_later_window_fails(self) -> None:
+        responses = [window(0, ["a", "b"], 100), codex.WebError("Codex returned HTTP 500")]
+        with mock.patch.object(codex, "post_json", side_effect=responses):
+            page = codex.fetch(PAGE_URL, 10000, False)
+        self.assertEqual((page["content"], page["truncated"]), ("a\nb", True))
 
     def test_fetch_strips_link_markers_and_pdf_page_numbers(self) -> None:
         line = "See 【3†the docs】 and 【7†a mirror†b.test】."

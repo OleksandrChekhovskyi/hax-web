@@ -6,6 +6,15 @@ from dataclasses import dataclass
 from typing import Final, NamedTuple
 
 
+class Section(NamedTuple):
+    """A heading and the lines it covers, numbered from 1, through the line before the next heading
+    at its level or above."""
+
+    title: str
+    first_line: int
+    last_line: int
+
+
 class RawBlock(NamedTuple):
     """A fenced code or HTML block, whose lines are not Markdown until one matches `end`."""
 
@@ -23,7 +32,7 @@ class Container:
 
 FENCE_START: Final = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 LIST_MARKER: Final = re.compile(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])(?= |$)")
-PERMALINK: Final = re.compile(r"[ \t]*¶(?=[ \t]*$)", re.M)
+ATX_HEADING: Final = re.compile(r" {0,3}(#{1,6})(?=[ \t]|$)(.*)")
 
 
 HTML_BLOCK_TAGS: Final = (
@@ -145,12 +154,31 @@ def demote_excerpt_headings(value: str) -> str:
     return "".join(lines)
 
 
+def drop_permalink(line: str) -> str:
+    """`line` without a pilcrow that ends it, and the blanks before the pilcrow."""
+    body = line.rstrip("\n")
+    text = body.rstrip(" \t")
+    if not text.endswith("¶"):
+        return line
+    return text[:-1].rstrip(" \t") + line[len(text) :]
+
+
 def strip_permalinks(value: str) -> str:
     """Drop the pilcrow that documentation sites add after headings and definitions as a link to
     them, which pages turned into text keep as a stray character."""
     lines = value.splitlines(keepends=True)
     in_raw = scan_raw_blocks(lines)[0]
-    return "".join(line if raw else PERMALINK.sub("", line) for line, raw in zip(lines, in_raw))
+    return "".join(line if raw else drop_permalink(line) for line, raw in zip(lines, in_raw))
+
+
+def heading_text(rest: str) -> str:
+    """The text of an ATX heading from what follows its opening hashes, without the optional closing
+    sequence: hashes that end the line after a space, or make up all of it."""
+    text = rest.strip(" \t")
+    unclosed = text.rstrip("#")
+    if unclosed == text or (unclosed and unclosed[-1] not in " \t"):
+        return text
+    return unclosed.rstrip(" \t")
 
 
 def drop_leading_title(value: str, title: str) -> str:
@@ -158,6 +186,47 @@ def drop_leading_title(value: str, title: str) -> str:
     paragraph of its own, which a following line would continue or underline."""
     first, newline, rest = value.lstrip("\n").partition("\n")
     heading = re.match(r" {0,3}#{1,6}(?=[ \t]|$)", first)
-    text = re.sub(r"[ \t]+#+[ \t]*$", "", first[heading.end() :]) if heading else first
+    text = heading_text(first[heading.end() :]) if heading else first
     standalone = heading is not None or not rest.split("\n", 1)[0].strip()
     return rest.lstrip("\n") if newline and standalone and text.strip() == title.strip() else value
+
+
+def outline(lines: Sequence[str], start: int) -> list[Section]:
+    """The main sections that begin at line index `start` or later: those at the shallowest heading
+    level found there, and at the level below as well when that finds fewer than three. Level 1
+    counts only on a page without deeper headings."""
+    in_raw = scan_raw_blocks(lines)[0]
+    headings = []
+    for index, (line, raw) in enumerate(zip(lines, in_raw)):
+        heading = ATX_HEADING.match(line)
+        if heading is None or raw:
+            continue
+        title = " ".join(heading_text(heading[2]).split())
+        if title:
+            headings.append((index, len(heading[1]), title))
+    # A fetched page's only real level-1 heading is usually its title, and code the provider left
+    # unfenced turns comments into lookalikes. On pages with deeper headings, they neither list nor
+    # end sections, since a comment ending one would cut it short.
+    if any(level > 1 for _, level, _ in headings):
+        headings = [heading for heading in headings if heading[1] > 1]
+
+    later_levels = sorted({level for index, level, _ in headings if index >= start})
+    if not later_levels:
+        return []
+    max_level = later_levels[0]
+    top_count = sum(1 for index, level, _ in headings if index >= start and level == max_level)
+    if top_count < 3 and len(later_levels) > 1:
+        max_level = later_levels[1]
+
+    # A section ends at the next heading at its level or above, which closes every deeper one.
+    ends = [len(lines)] * len(headings)
+    unclosed: list[int] = []
+    for position, (index, level, _) in enumerate(headings):
+        while unclosed and headings[unclosed[-1]][1] >= level:
+            ends[unclosed.pop()] = index
+        unclosed.append(position)
+    return [
+        Section(title, index + 1, ends[position])
+        for position, (index, level, title) in enumerate(headings)
+        if index >= start and level <= max_level
+    ]

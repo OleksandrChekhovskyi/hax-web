@@ -23,15 +23,22 @@ increase `-n` only when broader coverage is useful.
 
 ```sh
 hax-web fetch "https://example.com/article"
-hax-web fetch --max-chars 5000 "https://example.com/long-page"
+hax-web fetch --full "https://example.com/long-page" | rg -n -C3 'term'
 hax-web fetch --fresh "https://example.com/changing-page"
 ```
 
 Fetch returns page metadata followed by extracted Markdown. Search first when no URL is known,
-then fetch only promising results. Use `--fresh` only when cached content may be stale.
-`--max-chars` accepts 1–10,000 (default and maximum: 10,000); use it only to request less
-content. Output that hit the limit ends with a note that the content was truncated; the page
-continues beyond it. Prefer the Markdown default over `--json` for agent use.
+then fetch only promising results. A page longer than 5,000 characters shows only its start, and
+notes on stderr give the path of a file holding the whole page and the line ranges of its later
+sections. Read on from that file at the lines you need rather than fetching again. If the file is
+gone, fetch again: that saves a new copy, whose content and line numbers may differ. `--max-chars`
+changes how much is shown.
+
+To search or filter a page, pipe `--full`, which prints the whole page, or search the saved file.
+Never pipe a plain fetch: only the page's start would be searched.
+
+A repeated fetch within a day returns the saved copy. Use `--fresh` only when that copy, or the
+provider's own cache, may be stale. Prefer the Markdown default over `--json` for agent use.
 
 Prefer primary sources, corroborate important claims, and cite the source URLs in the answer.
 Search excerpts may be enough for discovery, but fetch the sources used as substantive evidence.
